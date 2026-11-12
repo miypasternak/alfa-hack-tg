@@ -1,0 +1,57 @@
+name: shturman
+
+x-db-env: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-alfa}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+  POSTGRES_DB: ${POSTGRES_DB:-alfa_course}
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+
+services:
+  db:
+    # PostgreSQL 17: дамп сделан pg_dump 17, версия 16 его не восстановит.
+    image: pgvector/pgvector:0.8.0-pg17
+    environment: *db-env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+    # Порт наружу не публикуется: доступ к данным кейса закрыт.
+
+  restore:
+    image: pgvector/pgvector:0.8.0-pg17
+    environment:
+      <<: *db-env
+      DUMP_FILE: ${DUMP_FILE:-}
+    volumes:
+      - ./data:/data:ro
+      - ./db/restore.sh:/restore.sh:ro
+    entrypoint: ["bash", "/restore.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  indexer:
+    build: .
+    command: ["python", "-m", "shturman.etl.indexer"]
+    environment:
+      <<: *db-env
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
+      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      PLATFORM_BASE_URL: ${PLATFORM_BASE_URL:-https://kurs.alfabank.ru}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - models:/models
+    depends_on:
+      restore:
+        condition: service_completed_successfully
+    restart: "no"
+
+volumes:
+  pgdata:
+  models:

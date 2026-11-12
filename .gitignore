@@ -1,0 +1,20 @@
+# Данные кейса и производные от них — не публикуются
+data/*
+!data/.gitkeep
+*.backup
+*.dump
+*.sql.gz
+# Секреты
+.env
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# Модели и индексы
+models/
+# Node
+node_modules/
+dist/

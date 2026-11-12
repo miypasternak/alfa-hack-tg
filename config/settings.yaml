@@ -1,0 +1,58 @@
+# Настраиваемые параметры. Меняются без правки кода.
+
+chunking:
+  target_chars: 1200        # целевой размер фрагмента
+  max_chars: 1700           # жёсткий потолок
+  min_chars: 200            # фрагменты короче приклеиваются к соседним
+  overlap_chars: 250        # перекрытие: хвост предыдущего фрагмента
+
+search:
+  fts_k: 40                 # кандидатов из полнотекстового поиска
+  vector_k: 40              # кандидатов из векторного поиска
+  rrf_k: 60                 # константа Reciprocal Rank Fusion
+  rerank_k: 12              # сколько кандидатов отдаём реранкеру
+  final_k: 6                # сколько фрагментов возвращаем
+  per_item_limit: 2         # не больше N фрагментов одного материала в выдаче
+  code_boost: 1.0           # вес списка «точные коды» (6-НДФЛ, 115-ФЗ, КНД 1150063) в RRF
+
+# Доступ к материалам. Тексты индексируются ТОЛЬКО для access = open.
+# Для остальных в индекс попадает одна карточка из открытых полей описания.
+access:
+  open_type: "Открытый"
+  subscription_type: "По подписке"
+  paid_type: "Платный"
+  closed_type: "Закрытый"
+
+# Таблица Industries в дампе смешивает отрасли, аудиторию и промо-метки.
+industries:
+  audience:                 # признак опыта → сигнал стадии бизнеса
+    "Без опыта": novice
+    "С опытом": experienced
+  ignore:                   # промо-метки, для подбора бесполезны
+    - "Актуальное 🔥"
+    - "Альфа-Банк"
+    - "💥 Альфа-Курс"
+    - "Alfa Students"
+    - "For you"
+    - "Marketplace"
+    - "💥 NEW"
+    - "⚡️ Популярное"
+    - "Татмолодежь.Бизнес"
+
+# Мусорные темы из справочника Topics (тестовые записи редакции).
+topics_ignore: ["cxc", "Управа"]
+
+# Шаблоны ссылок на платформу (выведены из внутренних ссылок в текстах базы).
+urls:
+  article: "/articles/{slug}/"
+  glossary: "/vocabulary/{slug}/"
+  document: "/documents/{slug}/"
+  course: "/courses/{slug}/"
+  lesson: "/courses/{slug}/"          # урок ведёт на страницу курса
+  podcast: "/podcasts/{slug}/"
+  webinar: "/webinars/{slug}/"
+  calculator: "/calculators/{slug}/"
+  subscription: "/subscriptions/{slug}/"
+
+rating:
+  bayes_prior_weight: 20    # сглаживание среднего рейтинга

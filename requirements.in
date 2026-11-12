@@ -1,0 +1,14 @@
+# Прямые зависимости. Точные версии всех пакетов — в requirements.txt:
+#   uv pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 -o requirements.txt
+# (после компиляции строки nvidia-*/triton удаляются: в образ ставится CPU-сборка torch)
+psycopg[binary]==3.2.9
+pydantic==2.11.7
+pydantic-settings==2.10.1
+PyYAML==6.0.2
+beautifulsoup4==4.13.4
+lxml==6.0.0
+numpy==2.2.6
+torch==2.6.0
+sentence-transformers==3.4.1
+transformers<4.52
+pytest==8.4.1
