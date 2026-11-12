@@ -55,12 +55,34 @@ class HashEmbedder:
         return self._one(text)
 
 
+def use_all_cores() -> None:
+    """PyTorch в контейнере не всегда видит все ядра — задаём явно."""
+    import os
+
+    import torch
+
+    n = os.cpu_count() or 1
+    if torch.get_num_threads() < n:
+        torch.set_num_threads(n)
+
+
+def load_cached(factory, model_name: str, **kwargs):
+    """Сначала только из локального кэша: иначе библиотека при каждом запуске проверяет обновления
+    на Hugging Face, а при медленной сети это минуты таймаутов. Нет в кэше — скачиваем."""
+    try:
+        return factory(model_name, local_files_only=True, **kwargs)
+    except Exception:  # модели ещё нет в кэше
+        log.info("модели %s нет в кэше — скачиваю с Hugging Face", model_name)
+        return factory(model_name, **kwargs)
+
+
 class STEmbedder:
     def __init__(self, model_name: str, batch_size: int = 32, max_seq_length: int = 384):
         from sentence_transformers import SentenceTransformer  # импорт тяжёлый — только при необходимости
 
+        use_all_cores()
         self.name = model_name
-        self.model = SentenceTransformer(model_name, device="cpu")
+        self.model = load_cached(SentenceTransformer, model_name, device="cpu")
         self.model.max_seq_length = min(max_seq_length, self.model.max_seq_length or max_seq_length)
         self.batch_size = batch_size
         self.dim = int(self.model.get_sentence_embedding_dimension())

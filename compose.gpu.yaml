@@ -1,0 +1,10 @@
+# Видеокарта NVIDIA для локальной модели (нужен NVIDIA Container Toolkit; на Windows — WSL2).
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -163,7 +163,7 @@ class Source:
     def articles(self) -> list[Item]:
         blocks = self._blocks("ArticleEmbedItems", "ArticleId")
         rows = self.q(
-            f'''SELECT a."Id"::text AS id, a."Title"::text AS title, a."Url"::text AS slug,
+            '''SELECT a."Id"::text AS id, a."Title"::text AS title, a."Url"::text AS slug,
                        a."Description"::text AS descr, a."CardDescription"::text AS card_descr,
                        a."Duration"::text AS duration, a."IsPublic", a."IsClosed",
                        a."Published", a."Modified", subj."Title"::text AS subject

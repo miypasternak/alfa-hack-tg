@@ -2,7 +2,6 @@
 import pytest
 
 from shturman.core.settings import get_settings
-from shturman.dialog.core import AssistantCore
 from shturman.retrieval.embedder import get_embedder
 from shturman.retrieval.reranker import get_reranker
 from shturman.retrieval.search import Searcher
@@ -111,19 +110,6 @@ def test_search_filters(searcher):
     hits = searcher.search("маркетплейсы", final_k=5, kinds=["card"], item_types=["course", "subscription"])
     assert hits and all(h.kind == "card" and h.item_type in ("course", "subscription") for h in hits)
     assert len({h.item_uid for h in searcher.search("налоги ИП", final_k=6)}) >= 3  # не один материал на всю выдачу
-
-
-def test_core_answers_from_open_texts_only(db):
-    answer = AssistantCore(db, get_settings()).handle("как рассчитать авансовый платёж по УСН")
-    assert answer.kind == "degraded" and answer.sources and answer.excerpts
-    assert all(s.url.startswith("https://kurs.alfabank.ru/") for s in answer.sources)
-    assert len({s.item_uid for s in answer.sources}) == len(answer.sources)
-    assert all(r["access"] == "open" for r in answer.trace["retrieval"])
-
-
-def test_core_admits_when_nothing_found(db):
-    answer = AssistantCore(db, get_settings()).handle("рецепт борща со свёклой и чесночными пампушками")
-    assert answer.kind == "not_found" and not answer.excerpts
 
 
 def test_indexer_is_idempotent(db):

@@ -23,7 +23,29 @@ class Env(BaseSettings):
     postgres_port: int = 5432
 
     embedding_model: str = "intfloat/multilingual-e5-small"
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_model: str = "none"
+
+    # LLM
+    llm_provider: str = "gigachat"            # gigachat | openai_compat | ollama | none
+    llm_model: str = ""                       # модель для ответов
+    llm_fast_model: str = ""                  # служебная модель (разбор реплики, план поиска)
+    llm_fallback_model: str = ""              # запасная модель
+    llm_base_url: str = ""                    # для openai_compat / ollama
+    llm_api_key: str = ""
+    llm_timeout: float = 45.0
+    llm_concurrency: int = 0                  # 0 — по умолчанию для провайдера (GigaChat: 1 поток)
+    gigachat_credentials: str = ""
+    gigachat_scope: str = "GIGACHAT_API_PERS"
+    gigachat_base_url: str = ""
+    gigachat_ca_bundle_file: str = ""
+    gigachat_verify_ssl: bool = True
+
+    # Telegram
+    telegram_bot_token: str = ""
+    telegram_proxy: str = ""                  # socks5://… или http://… — только для запросов к Telegram
+    telegram_api_url: str = ""                # свой сервер Bot API или обратный прокси вместо api.telegram.org
+    bot_name: str = "BizHackAL"
+    rate_limit_per_min: int = 10
     platform_base_url: str = "https://kurs.alfabank.ru"
     log_level: str = "INFO"
     config_path: str = Field(default=str(ROOT / "config" / "settings.yaml"))

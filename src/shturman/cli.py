@@ -1,15 +1,16 @@
-"""Консольные команды для проверки поиска и ядра без Telegram.
+"""Консольные команды для проверки без Telegram.
 
-  python -m shturman.cli search "авансовый платёж УСН"
-  python -m shturman.cli ask "как платить налоги ИП на упрощёнке"
-  python -m shturman.cli stats
+  python -m shturman.cli search "авансовый платёж УСН"      найденные фрагменты и оценки
+  python -m shturman.cli ask "как платить налоги ИП на УСН"  ответ помощника (с LLM, если настроена)
+  python -m shturman.cli stats                               отчёт об индексе
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 
-from .core.db import connect
+from .core.db import connect, make_pool
 from .core.settings import get_settings, setup_logging
 
 
@@ -29,15 +30,31 @@ def cmd_search(args: argparse.Namespace) -> None:
             print("   " + h.text[:300].replace("\n", " ") + ("…" if len(h.text) > 300 else ""))
 
 
-def cmd_ask(args: argparse.Namespace) -> None:
-    from .dialog.core import AssistantCore, render_plain
+async def _ask(args: argparse.Namespace) -> None:
+    from .dialog.core import AssistantCore, UserRef, render_plain
+    from .llm.factory import build_llm
+    from .store.migrate import migrate
 
-    with connect() as conn:
-        answer = AssistantCore(conn, get_settings()).handle(args.query)
+    s = get_settings()
+    pool = make_pool()
+    with pool.connection() as conn:
+        migrate(conn)
+    llm = None if args.no_llm else build_llm(s)
+    core = AssistantCore(pool, s, llm)
+    answer = None
+    async for ev in core.handle_message(UserRef("cli", args.user), args.query):
+        if ev.type == "status":
+            print(ev.text)
+        elif ev.type == "answer":
+            answer = ev.answer
+    print()
     print(render_plain(answer))
     if args.trace:
         print("\n--- трасса ---")
         print(json.dumps(answer.trace, ensure_ascii=False, indent=2, default=str))
+    if llm:
+        await llm.aclose()
+    pool.close()
 
 
 def cmd_stats(_: argparse.Namespace) -> None:
@@ -52,19 +69,21 @@ def cmd_stats(_: argparse.Namespace) -> None:
 
 def main() -> None:
     setup_logging()
-    parser = argparse.ArgumentParser(prog="shturman.cli", description="Проверка поиска и ядра помощника")
+    parser = argparse.ArgumentParser(prog="shturman.cli", description="Проверка поиска и помощника без Telegram")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("search", help="гибридный поиск: показать найденные фрагменты и оценки")
+    p = sub.add_parser("search", help="гибридный поиск: найденные фрагменты и оценки")
     p.add_argument("query")
     p.add_argument("-k", type=int, default=6)
     p.add_argument("--all", action="store_true", help="искать и по карточкам материалов")
     p.set_defaults(func=cmd_search)
 
-    p = sub.add_parser("ask", help="ответ ядра помощника (режим без LLM)")
+    p = sub.add_parser("ask", help="ответ помощника")
     p.add_argument("query")
     p.add_argument("--trace", action="store_true", help="показать трассу ответа")
-    p.set_defaults(func=cmd_ask)
+    p.add_argument("--no-llm", action="store_true", help="без языковой модели")
+    p.add_argument("--user", default="console", help="идентификатор пользователя (профиль и история)")
+    p.set_defaults(func=lambda a: asyncio.run(_ask(a)))
 
     p = sub.add_parser("stats", help="отчёт о построенном индексе")
     p.set_defaults(func=cmd_stats)

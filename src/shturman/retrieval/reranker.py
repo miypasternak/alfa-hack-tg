@@ -1,5 +1,8 @@
 """Реранкер: кросс-энкодер точнее упорядочивает кандидатов относительно вопроса.
 
+По умолчанию выключен (RERANKER_MODEL=none): на CPU bge-reranker-v2-m3 добавлял ~16 с
+к каждому поиску, а порядок выдачи после гибридного поиска менялся мало.
+
 Работает локально на CPU. Если модель отключена (RERANKER_MODEL=none) или не загрузилась,
 поиск продолжает работать на порядке, полученном слиянием RRF, — без падения.
 """
@@ -28,8 +31,11 @@ class CrossEncoderReranker:
     def __init__(self, model_name: str, max_length: int = 384):
         from sentence_transformers import CrossEncoder
 
+        from .embedder import load_cached, use_all_cores
+
+        use_all_cores()
         self.name = model_name
-        self.model = CrossEncoder(model_name, device="cpu", max_length=max_length)
+        self.model = load_cached(CrossEncoder, model_name, device="cpu", max_length=max_length)
 
     def score(self, query: str, passages: list[str]) -> list[float] | None:
         if not passages:
