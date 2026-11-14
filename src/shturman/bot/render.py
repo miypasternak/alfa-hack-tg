@@ -56,7 +56,15 @@ def answer_html(answer: Answer, settings: Settings) -> str:
         lines = [f"<b>{html.escape(answer.materials_title)}:</b>"]
         for m in answer.materials:
             reason = f"{html.escape(m.reason)}: " if m.reason else ""
-            lines.append(f"• {reason}{_link(m.title, m.url, settings)}{_ACCESS_MARK.get(m.access, '')}")
+            price = f" · {html.escape(m.price)}" if m.price else _ACCESS_MARK.get(m.access, "")
+            why = f"\n  <i>{html.escape(m.why, quote=False)}</i>" if m.why else ""
+            lines.append(f"• {reason}{_link(m.title, m.url, settings)}{price}{why}")
+        parts.append("\n".join(lines))
+    if answer.plan:
+        lines = []
+        for i, step in enumerate(answer.plan, start=1):
+            mark = "✅" if step.get("done") else "⬜"
+            lines.append(f"{mark} {i}. {html.escape(step['label'])}: {_link(step['title'], step['url'], settings)}")
         parts.append("\n".join(lines))
     if answer.links:
         links = [f"↗ {_link(x['title'], x['url'], settings)}" for x in answer.links if allowed(x["url"], settings)]

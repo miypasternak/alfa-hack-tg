@@ -11,6 +11,8 @@ from ..retrieval.search import Hit
 from .links import strip_urls
 
 NO_ANSWER = "НЕТ_ОТВЕТА"
+OFFTOPIC = "ВНЕ_ТЕМЫ"
+_MARKERS = (NO_ANSWER, OFFTOPIC)
 _CITE = re.compile(r"\[(\d{1,2})\]")
 _WORD = re.compile(r"[0-9a-zа-яё]+", re.IGNORECASE)
 _PARTIAL = re.compile(r"^\s*«?нет в материалах\s*:?", re.IGNORECASE | re.MULTILINE)
@@ -37,6 +39,12 @@ def coverage(query: str, hits: list[Hit], top: int = 3) -> float:
     if not q or not hits:
         return 0.0
     return max(len(q & stems(f"{h.title} {h.section} {h.text}")) / len(q) for h in hits[:top])
+
+
+def coverage_text(query: str, text: str) -> float:
+    """Доля значимых слов вопроса, встречающихся в тексте."""
+    q = stems(query)
+    return len(q & stems(text)) / len(q) if q else 0.0
 
 
 def build_answer_messages(question: str, hits: list[Hit], profile_text: str, novice: bool,
@@ -86,15 +94,32 @@ def parse_plan(raw: str, limit: int = 3) -> list[str]:
     return out[:limit]
 
 
+def _head(text: str) -> str:
+    return text.strip().strip("«»\"'.").upper()
+
+
 def is_no_answer(text: str) -> bool:
-    head = text.strip().strip("«»\"'.").upper()
+    head = _head(text)
     return head.startswith(NO_ANSWER) or (len(head) < 40 and NO_ANSWER in head)
 
 
-def might_be_no_answer(prefix: str) -> bool:
-    """Пока начало ответа может оказаться маркером «нет ответа», его не показываем."""
+def is_offtopic(text: str) -> bool:
+    head = _head(text)
+    return head.startswith(OFFTOPIC) or (len(head) < 40 and OFFTOPIC in head)
+
+
+def might_be_marker(prefix: str) -> bool:
+    """Пока начало ответа может оказаться служебным маркером, его не показываем."""
     head = prefix.strip().strip("«»\"'").upper()
-    return NO_ANSWER.startswith(head) or head.startswith(NO_ANSWER)
+    return any(m.startswith(head) or head.startswith(m) for m in _MARKERS)
+
+
+def is_marker(text: str) -> bool:
+    return is_no_answer(text) or is_offtopic(text)
+
+
+# совместимость со старым именем
+might_be_no_answer = might_be_marker
 
 
 def clean_answer(text: str) -> str:
@@ -132,3 +157,26 @@ def is_partial(text: str) -> bool:
 
 def _attr(value: str) -> str:
     return value.replace('"', "'").replace("<", "‹").replace(">", "›")
+
+
+# Частые слова вопросов, по которым близость названий не оценить (первые 4 буквы).
+_GENERIC4 = {w[:4] for w in (
+    "получить", "сделать", "нужно", "можно", "делать", "какой", "какие", "чтобы", "есть", "этот", "бизнес",
+    "предприниматель", "свой", "своё", "сколько", "когда", "зачем", "почему", "очень", "особенно", "также",
+    "может", "будет", "быть", "сейчас", "начать", "хочу", "работа", "работать", "компания", "вопрос", "нужен",
+    "лучше", "правильно", "сделать", "оформить", "узнать", "помощь", "помочь", "году", "года",
+)}
+
+
+def _roots(text: str) -> set[str]:
+    return {w[:4] for w in _WORD.findall(text.lower().replace("ё", "е")) if len(w) > 3} - _GENERIC4
+
+
+def title_overlap(query: str, title: str) -> int:
+    """Сколько значимых слов вопроса (по первым 4 буквам) есть в названии материала."""
+    return len(_roots(query) & _roots(title))
+
+
+def title_match(query: str, title: str) -> bool:
+    """Есть ли у вопроса и названия материала общее значимое слово."""
+    return title_overlap(query, title) > 0

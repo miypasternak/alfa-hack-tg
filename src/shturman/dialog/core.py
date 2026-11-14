@@ -32,12 +32,18 @@ from ..llm.gate import LLMGate
 from ..llm.pii import mask_pii
 from ..retrieval.embedder import get_embedder
 from ..retrieval.reranker import get_reranker
+from ..guards.leak import LeakGuard
+from ..recsys.catalog import Catalog
+from ..recsys.plan import build_plan
+from ..recsys.recommender import Recommender, primary_topic
 from ..retrieval.search import Hit, Searcher
 from ..store import repo
 from . import texts
 from .answering import (
+    coverage_text,
     NO_ANSWER, build_answer_messages, build_plan_messages, cited, clean_answer, coverage,
-    drop_invalid_citations, is_no_answer, is_partial, might_be_no_answer, overlap_grounded, parse_plan,
+    drop_invalid_citations, is_marker, is_no_answer, is_offtopic, is_partial, might_be_marker, overlap_grounded,
+    parse_plan, title_match,
 )
 from .blocks import Answer, Button, Event, Material, SourceRef
 from .links import allowed, official_for
@@ -47,7 +53,7 @@ from .profile import (
 )
 from .rules import (
     broad_rule, clarify_rule, is_business, is_complex, is_followup, is_greeting, is_tax_topic, is_thanks,
-    looks_like_question, split_question,
+    looks_like_question, plan_topic_from, split_question,
 )
 
 log = logging.getLogger(__name__)
@@ -57,7 +63,7 @@ _TYPE_LABEL = {
     "lesson": "Урок", "glossary": "Термин", "webinar": "Вебинар", "podcast": "Подкаст",
     "subscription": "Подписка",
 }
-_MATERIAL_TYPES = ["document", "calculator", "course", "webinar", "podcast", "subscription"]
+_MATERIAL_TYPES = ["document", "calculator", "course", "webinar", "podcast", "subscription", "lesson"]
 _EDITABLE_SLOTS = ["business_stage", "legal_form", "tax_regime", "has_employees", "industry"]
 _TAX_CALCULATOR_SLUG = "kalkulyator-sistem-nalogooblozheniya"
 _FOLLOWUP_WINDOW = timedelta(minutes=30)
@@ -85,6 +91,9 @@ class AssistantCore:
             model = row["embedding_model"]
         self.embedding_model = model
         self.embedder = get_embedder(model)
+        self.catalog, self.leak_guard = _shared_data(pool)
+        self.recommender = Recommender(self.catalog, settings.cfg("recommendations.weights", {}),
+                                       balance=settings.env.commerce_balance)
         self.reranker = get_reranker(settings.env.reranker_model)
 
     # ── инфраструктура ────────────────────────────────────────────────────
@@ -142,6 +151,17 @@ class AssistantCore:
         edit_rows.append([Button("🗑 Удалить все мои данные", "forget")])
         yield await self._info(uid, "\n".join(lines), edit_rows)
 
+    async def plan_view(self, ref: UserRef) -> AsyncIterator[Event]:
+        uid = await self._user(ref)
+        plan = await self._db(repo.load_plan, uid)
+        if plan:
+            yield await self._plan_answer(uid, plan)
+            return
+        state = await self._db(repo.load_session, uid)
+        state["await"] = "plan_topic"
+        await self._db(repo.save_session, uid, state)
+        yield await self._info(uid, texts.PLAN_NONE)
+
     async def expert(self, ref: UserRef) -> AsyncIterator[Event]:
         async for ev in self.handle_action(ref, "exp", ""):
             yield ev
@@ -158,10 +178,22 @@ class AssistantCore:
         state = await self._db(repo.load_session, uid)
         profile = await self._db(repo.load_profile, uid)
 
-        if state.pop("await", None) == "expert_question":
+        awaiting = state.pop("await", None)
+        if awaiting == "expert_question":
             state["expert_question"] = masked
             await self._db(repo.save_session, uid, state)
             yield self._expert_confirm(masked)
+            return
+        plan_topic = masked if awaiting == "plan_topic" else plan_topic_from(masked)
+        if plan_topic is not None:
+            await self._db(repo.add_message, uid, "user", masked, "plan_request")
+            if not plan_topic:
+                state["await"] = "plan_topic"
+                await self._db(repo.save_session, uid, state)
+                yield await self._info(uid, texts.PLAN_ASK)
+                return
+            async for ev in self._make_plan(uid, plan_topic, profile, state):
+                yield ev
             return
 
         mentioned = extract_slots(masked)
@@ -273,6 +305,51 @@ class AssistantCore:
                     return
             state.pop("options", None)
             async for ev in self._answer_flow(uid, question, profile, state, general=True):
+                yield ev
+            return
+
+        if action == "nopaid":
+            topic = state.get("paid_topic") or "_all"
+            state.setdefault("paid_declined", {})[topic] = datetime.now(timezone.utc).isoformat()
+            await self._db(repo.save_session, uid, state)
+            await self._db(repo.add_event, uid, "paid_declined", {"topic": topic})
+            yield await self._info(uid, texts.NO_PAID_DONE, kind="toast")
+            return
+
+        if action == "plan":
+            if arg == "t" and state.get("nba_topic"):
+                async for ev in self._make_plan(uid, state["nba_topic"], profile, state):
+                    yield ev
+                return
+            if arg == "new":
+                state["await"] = "plan_topic"
+                await self._db(repo.save_session, uid, state)
+                yield await self._info(uid, texts.PLAN_ASK)
+                return
+            async for ev in self.plan_view(ref):
+                yield ev
+            return
+
+        if action == "pdone":
+            plan = await self._db(repo.load_plan, uid)
+            if not plan or not arg.isdigit() or int(arg) >= len(plan["steps"]):
+                return
+            plan["steps"][int(arg)]["done"] = True
+            await self._db(repo.save_plan, uid, plan["topic"], plan["steps"])
+            done = sum(s["done"] for s in plan["steps"])
+            state["plan"] = {"topic": plan["topic"], "done": done, "total": len(plan["steps"])}
+            await self._db(repo.save_session, uid, state)
+            await self._db(repo.add_event, uid, "plan_step_done", {"step": int(arg), "done": done})
+            yield await self._plan_answer(uid, plan)
+            return
+
+        if action == "rq":
+            options = state.get("related_q") or []
+            try:
+                question = options[int(arg)]
+            except (ValueError, IndexError):
+                return
+            async for ev in self.handle_message(ref, question):
                 yield ev
             return
 
@@ -449,10 +526,13 @@ class AssistantCore:
                                          offtopic=not is_business(question))
             return
 
-        materials = self._materials(cards, exclude=set(), extra=extra_materials)
+        topic = primary_topic(hits, self.catalog)
+        trace["topic"] = topic
+        rec = {"question": question, "cards": cards, "hits": hits, "profile": profile, "topic": topic,
+               "extra": extra_materials}
         if not self.llm:
             trace["decision"] = {"type": "degraded", "reason": "LLM не подключена"}
-            yield await self._degraded(uid, question, hits, materials, state, trace, notes, texts.DEGRADED, started)
+            yield await self._degraded(uid, question, hits, rec, state, trace, notes, texts.DEGRADED, started)
             return
 
         # 5. Ответ модели по найденным фрагментам.
@@ -467,9 +547,9 @@ class AssistantCore:
             async for piece in self.llm.stream(messages, temperature=0.2, max_tokens=900):
                 buf += piece
                 if not shown:
-                    if might_be_no_answer(buf) and len(buf.strip()) <= len(NO_ANSWER) + 2:
+                    if might_be_marker(buf) and len(buf.strip()) <= len(NO_ANSWER) + 2:
                         continue
-                    if is_no_answer(buf):
+                    if is_marker(buf):
                         continue
                     shown = True
                 yield Event("delta", text=clean_answer(buf))
@@ -477,16 +557,21 @@ class AssistantCore:
             trace["llm_error"] = str(exc)[:300]
             trace["decision"] = {"type": "degraded", "reason": "сбой LLM"}
             log.warning("LLM недоступна: %s", exc)
-            yield await self._degraded(uid, question, hits, materials, state, trace, notes, texts.DEGRADED_ERROR,
+            yield await self._degraded(uid, question, hits, rec, state, trace, notes, texts.DEGRADED_ERROR,
                                        started)
             return
         trace["llm_ms"] = round((time.monotonic() - t0) * 1000)
         trace["raw_answer"] = buf[:2000]
 
         text = clean_answer(buf)
+        if is_offtopic(text):
+            trace["decision"] = {"type": "offtopic", "reason": "модель: вопрос не о бизнесе"}
+            yield await self._not_found(uid, question, hits, cards, state, trace, notes, offtopic=True)
+            return
         if not text or is_no_answer(text):
             trace["decision"] = {"type": "not_found", "reason": "модель: в источниках нет ответа"}
-            yield await self._not_found(uid, question, hits, cards, state, trace, notes)
+            yield await self._not_found(uid, question, hits, cards, state, trace, notes,
+                                        offtopic=not is_business(question))
             return
         text = drop_invalid_citations(text, len(hits))
         refs = cited(text, len(hits))
@@ -494,16 +579,27 @@ class AssistantCore:
         trace["grounding"] = {"by": grounded_by, "citations": refs}
         if not grounded_by:
             trace["decision"] = {"type": "not_found", "reason": "ответ модели не опирается на источники"}
-            yield await self._not_found(uid, question, hits, cards, state, trace, notes)
+            yield await self._not_found(uid, question, hits, cards, state, trace, notes,
+                                        offtopic=not is_business(question))
+            return
+
+        leaked = self.leak_guard.matches(text)
+        trace["guards"] = {"citations_ok": bool(refs), "paid_leak_shingles": leaked}
+        if leaked >= self.leak_guard.threshold:
+            log.warning("ответ совпал с закрытым текстом (%d фрагментов) — заменён", leaked)
+            trace["decision"] = {"type": "guarded", "reason": "совпадение с текстом закрытого материала"}
+            answer = Answer(kind="guarded", text=texts.LEAK_BLOCKED, notes=notes, trace=trace)
+            self._apply_recs(answer, [], state, **rec)
+            yield await self._finish(uid, question, answer, state, started)
             return
 
         sources = _source_refs(hits, refs or list(range(1, min(3, len(hits)) + 1)))
         partial = is_partial(text)
         kind = "partial" if partial else "answer"
         trace["decision"] = {"type": kind}
-        used = {s.item_uid for s in sources}
-        answer = Answer(kind=kind, text=text, notes=notes, sources=sources,
-                        materials=[m for m in materials if m.item_uid not in used], trace=trace)
+        answer = Answer(kind=kind, text=text, notes=notes, sources=sources, trace=trace)
+        used_hits = [hits[n - 1] for n in (refs or list(range(1, min(3, len(hits)) + 1)))]
+        self._apply_recs(answer, used_hits, state, **rec)
         if partial:
             answer.notes.append(texts.PARTIAL_NOTE)
             state["expert_question"] = question
@@ -520,6 +616,16 @@ class AssistantCore:
             "kind": answer.kind, "message_id": answer.message_id,
             "materials": [m.item_uid for m in answer.materials], "sources": [s.item_uid for s in answer.sources],
         })
+        recs = answer.trace.get("recommendations")
+        if recs and answer.materials:
+            await self._db(repo.add_event, uid, "reco_shown", {
+                "message_id": answer.message_id, "topic": recs.get("topic"),
+                "items": [{"uid": m.item_uid, "slot": m.slot, "access": m.access} for m in answer.materials],
+            })
+            if any(m.slot == "system" for m in answer.materials):
+                await self._db(repo.add_event, uid, "paid_slot_shown", {
+                    "message_id": answer.message_id, "readiness": recs["commerce"]["readiness"],
+                    "balance": recs["balance"]})
         rows: list[list[Button]] = []
         if answer.kind in ("not_found", "partial"):
             rows.append([Button("✉️ Передать вопрос эксперту", "exp")])
@@ -546,14 +652,17 @@ class AssistantCore:
             answer = Answer(kind="offtopic", text=texts.OFFTOPIC, notes=notes, trace=trace,
                             buttons=[[Button(q, "ask", str(i))] for i, q in enumerate(texts.HELP_EXAMPLES[:3])])
             return await self._finish(uid, question, answer, state, started)
-        close = self._materials(_as_cards(hits) + cards, exclude=set(), limit=3, allow_articles=True)
+        # «Близкие материалы» — только с общим значимым словом в названии: лучше без подборки, чем случайная.
+        close = [m for m in self._materials(_as_cards(hits) + cards, exclude=set(), limit=10, allow_articles=True)
+                 if title_match(question, m.title)][:3]
         state["expert_question"] = question
         await self._db(repo.add_gap, uid, question, _topics(hits))
-        answer = Answer(kind="not_found", text=f"{texts.NOT_FOUND}\n{texts.NOT_FOUND_HINT}", notes=notes, trace=trace,
+        hint = texts.NOT_FOUND_HINT if close else texts.NOT_FOUND_HINT_NO_MATERIALS
+        answer = Answer(kind="not_found", text=f"{texts.NOT_FOUND}\n{hint}", notes=notes, trace=trace,
                         materials=close, materials_title="Близкие материалы", links=official_for(question))
         return await self._finish(uid, question, answer, state, started)
 
-    async def _degraded(self, uid: int, question: str, hits: list[Hit], materials: list[Material], state: dict,
+    async def _degraded(self, uid: int, question: str, hits: list[Hit], rec: dict, state: dict,
                         trace: dict, notes: list[str], text: str, started: float) -> Event:
         top: list[Hit] = []
         for h in hits:
@@ -563,10 +672,91 @@ class AssistantCore:
         excerpts = [{"n": n, "title": h.title, "section": h.section, "text": best_excerpt(question, h.text)}
                     for n, h in enumerate(top, start=1)]
         sources = [SourceRef(n, h.title, h.url, h.item_type, h.item_uid) for n, h in enumerate(top, start=1)]
-        used = {h.item_uid for h in top}
-        answer = Answer(kind="degraded", text=text, notes=notes, excerpts=excerpts, sources=sources,
-                        materials=[m for m in materials if m.item_uid not in used], trace=trace)
+        answer = Answer(kind="degraded", text=text, notes=notes, excerpts=excerpts, sources=sources, trace=trace)
+        self._apply_recs(answer, top, state, **rec)
         return await self._finish(uid, question, answer, state, started)
+
+    def _apply_recs(self, answer: Answer, used_hits: list[Hit], state: dict, *, question: str, cards: list[Hit],
+                    hits: list[Hit], profile: dict, topic: str | None, extra: list[Material] | None) -> None:
+        """Рекомендации, кнопка следующего шага и учёт показанного в сессии."""
+        state["answers"] = int(state.get("answers", 0)) + 1
+        if topic:
+            topics = state.setdefault("topics", {})
+            topics[topic] = topics.get(topic, 0) + 1
+            if len(topics) > 12:
+                for old in list(topics)[:-12]:
+                    topics.pop(old)
+        result = self.recommender.recommend(question, cards, used_hits, profile, state, topic, extra=extra,
+                                            exclude={s.item_uid for s in answer.sources})
+        answer.materials = result.materials
+        answer.trace["recommendations"] = result.trace
+        shown = state.setdefault("shown", {})
+        for m in result.materials:
+            shown[m.item_uid] = state["answers"]
+        if len(shown) > 60:
+            for old in sorted(shown, key=shown.get)[:-60]:
+                shown.pop(old)
+        rows: list[list[Button]] = []
+        nba = self._next_action(question, hits, topic, state)
+        if nba:
+            rows.append([nba])
+        if result.paid_shown:
+            state["paid_last_answer"] = state["answers"]
+            state["paid_topic"] = topic or "_all"
+            rows.append([Button("🙅 Не предлагать курсы по этой теме", "nopaid")])
+        answer.buttons = rows + answer.buttons
+
+    def _next_action(self, question: str, hits: list[Hit], topic: str | None, state: dict) -> Button | None:
+        """Одна главная кнопка следующего шага (Next Best Action)."""
+        plan = state.get("plan") or {}
+        if plan and plan.get("topic") == topic and plan.get("done", 0) < plan.get("total", 0):
+            return Button("➡️ Следующий шаг маршрута", "plan", "show")
+        if topic and (state.get("topics") or {}).get(topic, 0) >= 2 and plan.get("topic") != topic:
+            state["nba_topic"] = topic
+            return Button(f"🧭 Маршрут по теме «{topic}»", "plan", "t")
+        related = []
+        for h in hits:
+            section = (h.section or "").strip()
+            if not section or len(section) > 60 or section in related:
+                continue
+            if re.match(r"^(как|что|когда|сколько|какие|какой|какая|зачем|почему|где|кто|можно|нужно|чем)\b",
+                        section, re.IGNORECASE) and coverage_text(section, question) < 0.6:
+                related.append(section)
+        if related:
+            state["related_q"] = related[:3]
+            text = related[0] if related[0].endswith("?") else related[0] + "?"
+            return Button(f"❓ {text}", "rq", "0")
+        return None
+
+    async def _make_plan(self, uid: int, topic: str, profile: dict, state: dict) -> AsyncIterator[Event]:
+        yield Event("status", text=texts.SEARCHING)
+        query = self._personalize(topic, profile, [])
+        steps = await self._db(lambda conn: build_plan(self._searcher(conn), self.catalog, query))
+        if len(steps) < 2:
+            yield await self._info(uid, texts.PLAN_EMPTY)
+            return
+        topic_title = topic.strip().rstrip("?.!")[:60]
+        await self._db(repo.save_plan, uid, topic_title, steps)
+        state["plan"] = {"topic": topic_title, "done": 0, "total": len(steps)}
+        await self._db(repo.save_session, uid, state)
+        await self._db(repo.add_event, uid, "plan_created", {"topic": topic_title, "steps": len(steps)})
+        yield await self._plan_answer(uid, {"topic": topic_title, "steps": steps})
+
+    async def _plan_answer(self, uid: int, plan: dict) -> Event:
+        steps = plan["steps"]
+        done = sum(1 for s in steps if s.get("done"))
+        text = texts.PLAN_HEAD.format(topic=plan["topic"]) + "\n" + texts.PLAN_PROGRESS.format(done=done,
+                                                                                            total=len(steps))
+        rows: list[list[Button]] = []
+        nxt = next((i for i, s in enumerate(steps) if not s.get("done")), None)
+        if nxt is None:
+            text += "\n" + texts.PLAN_DONE_ALL
+        else:
+            rows.append([Button(f"✅ Шаг {nxt + 1} пройден", "pdone", str(nxt))])
+        rows.append([Button("🔄 Новый маршрут", "plan", "new")])
+        answer = Answer(kind="plan", text=text, plan=steps, buttons=rows)
+        answer.message_id = await self._db(repo.add_message, uid, "assistant", text, "plan")
+        return Event("answer", answer=answer)
 
     def _expert_confirm(self, question: str) -> Event:
         return Event("answer", answer=Answer(
@@ -586,7 +776,7 @@ class AssistantCore:
                 if rank < len(lst) and lst[rank].chunk_id not in seen:
                     merged.append(lst[rank])
                     seen.add(lst[rank].chunk_id)
-        cards = searcher.search(" ".join(queries) if len(queries) > 1 else queries[0], final_k=5,
+        cards = searcher.search(" ".join(queries) if len(queries) > 1 else queries[0], final_k=12,
                                 kinds=["card"], item_types=_MATERIAL_TYPES)
         return merged[:8], cards
 
@@ -638,6 +828,21 @@ class AssistantCore:
 
 
 # ── вспомогательное ───────────────────────────────────────────────────────
+_SHARED: dict[str, tuple[Catalog, LeakGuard]] = {}
+
+
+def _shared_data(pool) -> tuple[Catalog, LeakGuard]:
+    """Каталог и проверка на утечку загружаются один раз на версию индекса (несколько ядер в процессе —
+    тесты, скрипты — не грузят их заново)."""
+    with pool.connection() as conn:
+        row = conn.execute("SELECT fingerprint || built_at::text AS v FROM kb.index_meta WHERE id = 1").fetchone()
+        key = row["v"] if row else "none"
+        if key not in _SHARED:
+            _SHARED.clear()
+            _SHARED[key] = (Catalog.load(conn), LeakGuard.load(conn))
+    return _SHARED[key]
+
+
 def _find_item(conn: psycopg.Connection, item_type: str, slug: str) -> Material | None:
     row = conn.execute("SELECT uid, item_type, title, url, access FROM kb.items WHERE item_type = %s AND slug = %s",
                        (item_type, slug)).fetchone()
@@ -729,8 +934,10 @@ def render_plain(answer: Answer) -> str:
     if answer.materials:
         lines += ["", f"{answer.materials_title}:"]
         for m in answer.materials:
-            mark = {"subscription": " (по подписке)", "paid": " (платно)"}.get(m.access, "")
-            lines.append(f"  • {m.reason}: {m.title}{mark} — {m.url}")
+            extra = " · ".join(x for x in (m.why, m.price) if x)
+            lines.append(f"  • {m.reason}: {m.title}" + (f" — {extra}" if extra else "") + f" — {m.url}")
+    for i, s in enumerate(answer.plan, start=1):
+        lines.append(f"  {'✅' if s.get('done') else '⬜'} {i}. {s['label']}: {s['title']} — {s['url']}")
     for link in answer.links:
         lines.append(f"  ↗ {link['title']} — {link['url']}")
     for row in answer.buttons:

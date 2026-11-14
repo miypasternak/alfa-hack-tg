@@ -106,3 +106,17 @@ def add_feedback(conn: psycopg.Connection, user_id: int, message_id: int | None,
 def add_event(conn: psycopg.Connection, user_id: int | None, name: str, props: dict | None = None) -> None:
     conn.execute("INSERT INTO app.events (user_id, name, props) VALUES (%s, %s, %s)",
                  (user_id, name, Jsonb(props or {})))
+
+
+# ── учебный маршрут ────────────────────────────────────────────────────────
+def load_plan(conn: psycopg.Connection, user_id: int) -> dict | None:
+    row = conn.execute("SELECT topic, steps FROM app.learning_plans WHERE user_id = %s", (user_id,)).fetchone()
+    return {"topic": row["topic"], "steps": list(row["steps"])} if row else None
+
+
+def save_plan(conn: psycopg.Connection, user_id: int, topic: str, steps: list[dict]) -> None:
+    conn.execute(
+        """INSERT INTO app.learning_plans (user_id, topic, steps) VALUES (%s, %s, %s)
+           ON CONFLICT (user_id) DO UPDATE SET topic = EXCLUDED.topic, steps = EXCLUDED.steps, updated_at = now()""",
+        (user_id, topic, Jsonb(steps)),
+    )

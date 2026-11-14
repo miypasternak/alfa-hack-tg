@@ -40,6 +40,9 @@ class Env(BaseSettings):
     gigachat_ca_bundle_file: str = ""
     gigachat_verify_ssl: bool = True
 
+    # Рекомендации: 0 — платное только по запросу, 0.5 — по готовности, 1 — всегда при релевантности
+    commerce_balance: float = 0.5
+
     # Telegram
     telegram_bot_token: str = ""
     telegram_proxy: str = ""                  # socks5://… или http://… — только для запросов к Telegram

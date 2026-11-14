@@ -27,7 +27,10 @@ class Material:
     title: str
     url: str | None
     access: str
-    reason: str = ""
+    reason: str = ""          # тип материала для подписи: «Шаблон», «Курс»…
+    slot: str = ""            # now | next | system — ступень лестницы ценности
+    why: str = ""             # почему именно этот материал
+    price: str = ""           # «3 990 ₽», «по подписке»
 
 
 @dataclass
@@ -49,6 +52,7 @@ class Answer:
     materials_title: str = "Что ещё пригодится"
     links: list[dict[str, str]] = field(default_factory=list)  # официальные источники {title, url}
     buttons: list[list[Button]] = field(default_factory=list)  # ряды кнопок
+    plan: list[dict[str, Any]] = field(default_factory=list)   # шаги учебного маршрута
     message_id: int | None = None
     trace: dict[str, Any] = field(default_factory=dict)
 

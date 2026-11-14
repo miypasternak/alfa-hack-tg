@@ -22,6 +22,7 @@ log = logging.getLogger("bot")
 COMMANDS = [
     BotCommand(command="start", description="Начать заново"),
     BotCommand(command="help", description="Что я умею"),
+    BotCommand(command="plan", description="Мой учебный маршрут"),
     BotCommand(command="profile", description="Что я знаю о вашем бизнесе"),
     BotCommand(command="expert", description="Передать вопрос эксперту"),
     BotCommand(command="forget", description="Удалить мои данные"),

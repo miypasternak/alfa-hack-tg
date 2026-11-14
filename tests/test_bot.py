@@ -44,6 +44,19 @@ def test_answer_html_links_only_whitelisted():
     assert "evil.example" not in html_text and "· по подписке" in html_text and "nalog.gov.ru" in html_text
 
 
+def test_materials_and_plan_render():
+    answer = Answer(kind="plan", text="Учебный маршрут", materials=[
+        Material("c:1", "course", "УСН на маркетплейсах", "https://kurs.alfabank.ru/courses/usn/", "paid", "Курс",
+                 slot="system", why="7 уроков", price="3 990 ₽")],
+        plan=[{"label": "Разобраться в основах", "title": "Статья", "url": "https://kurs.alfabank.ru/articles/a/",
+               "done": True},
+              {"label": "Пройти курс", "title": "Курс", "url": "https://evil.example/", "done": False}])
+    html_text = answer_html(answer, S)
+    assert "· 3 990 ₽" in html_text and "<i>7 уроков</i>" in html_text
+    assert "✅ 1. Разобраться в основах" in html_text and "⬜ 2. Пройти курс: Курс" in html_text
+    assert "evil.example" not in html_text
+
+
 def test_keyboard_and_callback_limits():
     long = Button("x", "slot", "tax_regime=" + "я" * 60)
     assert len(callback_data(long).encode()) <= 64

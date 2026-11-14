@@ -141,6 +141,10 @@ def build_router(core: AssistantCore, settings: Settings) -> Router:
     async def on_profile(message: Message, bot: Bot) -> None:
         await run(bot, message.chat.id, message.from_user.id, core.profile_view(ref_of(message.from_user.id)))
 
+    @router.message(Command("plan"))
+    async def on_plan(message: Message, bot: Bot) -> None:
+        await run(bot, message.chat.id, message.from_user.id, core.plan_view(ref_of(message.from_user.id)))
+
     @router.message(Command("expert"))
     async def on_expert(message: Message, bot: Bot) -> None:
         await run(bot, message.chat.id, message.from_user.id, core.expert(ref_of(message.from_user.id)))
@@ -153,7 +157,7 @@ def build_router(core: AssistantCore, settings: Settings) -> Router:
     async def on_text(message: Message, bot: Bot) -> None:
         user_id = message.from_user.id
         if message.text.startswith("/"):
-            await message.answer(texts.HELP.split("\n\n")[0] + "\n\nКоманды: /help, /profile, /expert, /forget")
+            await message.answer(texts.HELP.split("\n\n")[0] + "\n\nКоманды: /help, /plan, /profile, /expert, /forget")
             return
         if not limiter.allow(user_id):
             await message.answer(texts.TOO_FAST)
@@ -179,7 +183,7 @@ def build_router(core: AssistantCore, settings: Settings) -> Router:
             if action == "fb":
                 await query.message.edit_reply_markup(reply_markup=without_feedback(query.message.reply_markup))
             elif action in {"slot", "dk", "gen", "opt", "stage", "expok", "expno", "forgetok", "forgetno",
-                            "pset", "pdel", "fbr"}:
+                            "pset", "pdel", "fbr", "pdone", "nopaid"}:
                 await query.message.edit_reply_markup(reply_markup=None)
         except TelegramBadRequest:
             pass
