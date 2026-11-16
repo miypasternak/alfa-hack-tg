@@ -18,3 +18,6 @@ models/
 # Node
 node_modules/
 dist/
+# Результаты прогонов содержат тексты из базы — не публикуются
+eval/results/*
+!eval/results/.gitkeep

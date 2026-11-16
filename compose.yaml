@@ -7,6 +7,12 @@ x-db-env: &db-env
   POSTGRES_HOST: db
   POSTGRES_PORT: "5432"
 
+x-app-env: &app-env
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
+  RERANKER_MODEL: ${RERANKER_MODEL:-none}
+  PLATFORM_BASE_URL: ${PLATFORM_BASE_URL:-https://kurs.alfabank.ru}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
 services:
   db:
     # PostgreSQL 17: дамп сделан pg_dump 17, версия 16 его не восстановит.
@@ -38,13 +44,10 @@ services:
 
   indexer:
     build: .
+    image: shturman-app
     command: ["python", "-m", "shturman.etl.indexer"]
     environment:
-      <<: *db-env
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
-      RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
-      PLATFORM_BASE_URL: ${PLATFORM_BASE_URL:-https://kurs.alfabank.ru}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      <<: [*db-env, *app-env]
     volumes:
       - models:/models
     depends_on:
@@ -52,6 +55,91 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
+  # Бот, веб-чат с панелью «Под капотом» и планировщик напоминаний — один процесс (одна копия моделей в памяти).
+  bot:
+    build: .
+    image: shturman-app
+    command: ["python", "-m", "shturman.app"]
+    environment:
+      <<: [*db-env, *app-env]
+      APP_MODE: ${APP_MODE:-all}
+      WEB_PORT: "8080"
+      WEB_RATE_LIMIT_PER_MIN: ${WEB_RATE_LIMIT_PER_MIN:-20}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_PROXY: ${TELEGRAM_PROXY:-}
+      TELEGRAM_API_URL: ${TELEGRAM_API_URL:-}
+      BOT_NAME: ${BOT_NAME:-BizHackAI}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gigachat}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-45}
+      GIGACHAT_CREDENTIALS: ${GIGACHAT_CREDENTIALS:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_VERIFY_SSL: ${GIGACHAT_VERIFY_SSL:-true}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-10}
+      DEMO_MODE: ${DEMO_MODE:-0}
+      EXPERT_CHAT_ID: ${EXPERT_CHAT_ID:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      ANALYTICS_TOKEN: ${ANALYTICS_TOKEN:-}
+      GIGACHAT_CREDENTIALS_BACKUP: ${GIGACHAT_CREDENTIALS_BACKUP:-}
+      ANSWER_CACHE_TTL: ${ANSWER_CACHE_TTL:-86400}
+      REMINDERS_PER_DAY: ${REMINDERS_PER_DAY:-2}
+      SCHEDULER_INTERVAL: ${SCHEDULER_INTERVAL:-20}
+      TZ: Europe/Moscow
+      COMMERCE_BALANCE: ${COMMERCE_BALANCE:-0.5}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # доступ к прокси на компьютере (в Linux; в Windows и macOS есть и так)
+    ports:
+      # веб-чат: http://localhost:8080 — только с этого компьютера; на сервере наружу смотрит Caddy (compose.prod.yaml)
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 120s
+      retries: 5
+    volumes:
+      - models:/models
+      - ./certs:/app/certs:ro
+      - ./eval/results:/app/eval/results   # отчёты golden, bench, recs_eval остаются на компьютере
+    depends_on:
+      indexer:
+        condition: service_completed_successfully
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false
+    restart: on-failure
+
+  # ── Запасной режим: локальная модель через Ollama ────────────────────────
+  # docker compose --profile local-llm up   (и LLM_PROVIDER=ollama в .env)
+  # С видеокартой NVIDIA: docker compose -f compose.yaml -f compose.gpu.yaml --profile local-llm up
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5:7b-instruct}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
   pgdata:
   models:
+  ollama:

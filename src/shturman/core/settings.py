@@ -23,7 +23,43 @@ class Env(BaseSettings):
     postgres_port: int = 5432
 
     embedding_model: str = "intfloat/multilingual-e5-small"
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_model: str = "none"
+
+    # LLM
+    llm_provider: str = "gigachat"            # gigachat | openai_compat | ollama | none
+    llm_model: str = ""                       # модель для ответов
+    llm_fast_model: str = ""                  # служебная модель (разбор реплики, план поиска)
+    llm_fallback_model: str = ""              # запасная модель
+    llm_base_url: str = ""                    # для openai_compat / ollama
+    llm_api_key: str = ""
+    llm_timeout: float = 45.0
+    llm_concurrency: int = 0                  # 0 — по умолчанию для провайдера (GigaChat: 1 поток)
+    gigachat_credentials: str = ""
+    gigachat_scope: str = "GIGACHAT_API_PERS"
+    gigachat_base_url: str = ""
+    gigachat_ca_bundle_file: str = ""
+    gigachat_verify_ssl: bool = True
+
+    # Рекомендации: 0 — платное только по запросу, 0.5 — по готовности, 1 — всегда при релевантности
+    commerce_balance: float = 0.5
+
+    # Telegram
+    telegram_bot_token: str = ""
+    telegram_proxy: str = ""                  # socks5://… или http://… — только для запросов к Telegram
+    telegram_api_url: str = ""                # свой сервер Bot API или обратный прокси вместо api.telegram.org
+    bot_name: str = "BizHackAI"
+    rate_limit_per_min: int = 10
+    app_mode: str = "all"                     # all — бот, веб-панель и планировщик в одном процессе | bot | web
+    web_port: int = 8080
+    web_rate_limit_per_min: int = 20          # ограничение запросов веб-чата с одного адреса
+    public_base_url: str = ""                 # адрес стенда (http://IP или https://домен): ссылки идут через /r/<id>
+    analytics_token: str = ""                 # если задан — /api/analytics только с ?token=…
+    expert_chat_id: str = ""                  # чат экспертов в Telegram: сюда приходят заявки «нет ответа»
+    gigachat_credentials_backup: str = ""     # запасной ключ GigaChat: при лимите основного
+    answer_cache_ttl: int = 86400             # кэш ответов на частые вопросы, с (0 — выключен)
+    demo_mode: bool = False                   # /demo: напоминание через минуту, персоны, без тихих часов
+    scheduler_interval: float = 20.0          # как часто планировщик проверяет наступившие напоминания, с
+    reminders_per_day: int = 2                # не больше N сообщений от бота в день (кроме сроков налогов)
     platform_base_url: str = "https://kurs.alfabank.ru"
     log_level: str = "INFO"
     config_path: str = Field(default=str(ROOT / "config" / "settings.yaml"))

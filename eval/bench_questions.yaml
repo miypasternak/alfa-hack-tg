@@ -1,0 +1,23 @@
+# Вопросы для сравнения моделей (python -m shturman.bench). Не замена полному эталонному набору,
+# а быстрый замер: скорость, доля ответов со ссылками, честные отказы, уточнения.
+# expected: answer (ответ или частичный ответ) | clarify | not_found (в т. ч. «не о бизнесе»)
+- {id: b01, expected: answer, profile: {legal_form: ip, tax_regime: usn_income}, q: "Как рассчитать авансовый платёж по УСН «Доходы»?"}
+- {id: b02, expected: answer, profile: {legal_form: ooo}, q: "Когда сдавать 6-НДФЛ?"}
+- {id: b03, expected: answer, q: "Как открыть ООО?"}
+- {id: b04, expected: answer, q: "Что такое юнит-экономика простыми словами?"}
+- {id: b05, expected: answer, q: "Как самозанятому стать ИП?"}
+- {id: b06, expected: answer, q: "Как избежать блокировки счёта по 115-ФЗ?"}
+- {id: b07, expected: answer, profile: {legal_form: ip}, q: "Какие документы нужны, чтобы принять сотрудника на работу?"}
+- {id: b08, expected: answer, q: "Как оформить чек коррекции?"}
+- {id: b09, expected: answer, q: "Как выбрать поставщика для магазина?"}
+- {id: b10, expected: answer, q: "Нужна ли самозанятому онлайн-касса?"}
+- {id: b11, expected: answer, q: "Что выгоднее для небольшой кофейни: патент или УСН?"}
+- {id: b12, expected: answer, q: "Как открыть ИП и какой налоговый режим выбрать?"}
+- {id: b13, expected: answer, q: "Чем отличается ИП от ООО по ответственности и налогам?"}
+- {id: b14, expected: clarify, q: "Как платить налоги?"}
+- {id: b15, expected: clarify, q: "Как увеличить продажи?"}
+- {id: b16, expected: not_found, q: "Как получить визу в Китай для поездки на выставку?"}
+- {id: b17, expected: not_found, q: "Какой курс биткоина будет в следующем году?"}
+- {id: b18, expected: not_found, q: "Рецепт борща со свёклой"}
+- {id: b19, expected: not_found, q: "Как пройти техосмотр личного автомобиля?"}
+- {id: b20, expected: answer, profile: {legal_form: ip, tax_regime: usn_income}, q: "Какие сроки уплаты налога на УСН и как зарегистрировать товарный знак в Китае?"}

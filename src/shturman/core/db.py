@@ -1,4 +1,4 @@
-"""Подключение к PostgreSQL (psycopg 3)."""
+"""Подключение к PostgreSQL (psycopg 3): одиночные соединения и пул для бота."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -6,6 +6,7 @@ from typing import Iterator
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from .settings import get_settings
 
@@ -23,6 +24,16 @@ def connect(autocommit: bool = False) -> Iterator[psycopg.Connection]:
         raise
     finally:
         conn.close()
+
+
+def make_pool(min_size: int = 1, max_size: int = 8) -> ConnectionPool:
+    """Пул соединений. Каждое соединение — autocommit: короткие независимые запросы бота."""
+    pool = ConnectionPool(
+        get_settings().env.dsn, min_size=min_size, max_size=max_size, open=True,
+        kwargs={"row_factory": dict_row, "autocommit": True}, name="shturman",
+    )
+    pool.wait(timeout=30)
+    return pool
 
 
 def vector_literal(vec) -> str:

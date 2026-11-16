@@ -1,0 +1,26 @@
+# Демо-персоны: один и тот же вопрос — разные подборки (python -m shturman.recs_eval).
+personas:
+  - id: anna
+    name: "Анна — хочет открыть кофейню"
+    profile: {business_stage: idea, industry: "HoReСa"}
+  - id: igor
+    name: "Игорь — ИП на УСН «Доходы», розница, 2 сотрудника"
+    profile: {business_stage: operating, legal_form: ip, tax_regime: usn_income, has_employees: "yes", industry: "Розница"}
+  - id: maria
+    name: "Мария — самозанятый дизайнер"
+    profile: {business_stage: operating, legal_form: npd, tax_regime: npd, industry: "Услуги"}
+  - id: oleg
+    name: "Олег — ООО на ОСНО, растит продажи"
+    profile: {business_stage: scaling, legal_form: ooo, tax_regime: osno, has_employees: "yes", industry: "B2B"}
+  - id: sveta
+    name: "Светлана — ИП на патенте, салон красоты"
+    profile: {business_stage: operating, legal_form: ip, tax_regime: psn, industry: "Услуги"}
+  - id: new
+    name: "Новый пользователь без профиля"
+    profile: {}
+
+
+questions:
+  - "Какие налоги мне нужно платить и в какие сроки?"
+  - "Как привлечь первых клиентов?"
+  - "Хочу научиться вести учёт и финансы бизнеса"

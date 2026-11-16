@@ -1,0 +1,13 @@
+# SITE_ADDRESS: ":80" — по IP без HTTPS; "bizhack.example.ru" — домен с автоматическим HTTPS.
+{$SITE_ADDRESS::80} {
+	encode gzip
+	# Документация API открыта только как справка; всё приложение — за одним обратным прокси.
+	reverse_proxy bot:8080 {
+		# ответы печатаются потоком (SSE) — без буферизации
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

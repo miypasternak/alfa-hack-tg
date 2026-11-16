@@ -1,0 +1,49 @@
+# Стенд для жюри на сервере: docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+#  • наружу открыт только Caddy (80/443): веб-чат и /health; база и приложение — внутри сети Compose;
+#  • с доменом в SITE_ADDRESS Caddy сам получает сертификат Let's Encrypt (HTTPS), без домена — http://IP;
+#  • логи ограничены по размеру, все сервисы перезапускаются сами.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  db:
+    logging: *logging
+    # Сервер с 4 ГБ: PostgreSQL не нужно больше 256 МБ общего буфера.
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40"]
+
+  restore:
+    logging: *logging
+
+  indexer:
+    logging: *logging
+
+  bot:
+    logging: *logging
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # на стенде планировщик и бот работают без демо-режима, если не включить его явно
+      DEMO_MODE: ${DEMO_MODE:-0}
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      bot:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

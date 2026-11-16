@@ -1,0 +1,175 @@
+# Налоговый календарь предпринимателя. Меняется без правки кода.
+#
+# Даты — сроки по Налоговому кодексу; если срок выпадает на выходной или нерабочий праздничный день,
+# код переносит его на следующий рабочий день (п. 7 ст. 6.1 НК РФ) по производственному календарю ниже.
+# Перед показом жюри/пользователям даты сверяются с nalog.gov.ru → «Налоговый календарь».
+#
+# Поля события:
+#   code       — короткий код (≤ 12 символов, идёт в кнопки)
+#   title      — что сделать
+#   when       — кому показывать: слот профиля → список значений (все условия должны выполняться;
+#                неизвестный слот считается подходящим, кроме has_employees — там нужно явное «есть»)
+#   unless     — кому не показывать
+#   dates      — ежегодные сроки «ММ-ДД» с подписью периода; monthly — день каждого месяца
+#   materials  — материалы платформы по теме (uid из индекса), official — страница ФНС
+
+as_of: "14.11.2026"
+official_url: "https://www.nalog.gov.ru/rn77/service/nalog_calendar/"
+
+remind:
+  days_before: 3        # первое напоминание — за 3 дня до срока, в 10:00
+  before_hour: 10
+  due_hour: 9           # второе — в день срока, в 09:00
+
+# Производственный календарь: нерабочие дни (кроме обычных суббот и воскресений) и рабочие выходные.
+calendar:
+  2026:
+    holidays: ["01-01", "01-02", "01-05", "01-06", "01-07", "01-08", "01-09", "02-23", "03-09",
+               "05-01", "05-11", "06-12", "11-04", "12-31"]
+    workdays: []
+  2027:
+    holidays: ["01-01", "01-04", "01-05", "01-06", "01-07", "01-08", "02-22", "02-23", "03-08",
+               "05-03", "05-10", "06-14", "11-04", "11-05", "12-31"]
+    workdays: ["02-20"]
+
+events:
+  # ── УСН ──────────────────────────────────────────────────────────────────
+  - code: usn_ntf
+    title: "Уведомление об авансе по УСН"
+    when: {tax_regime: [usn, usn_income, usn_income_expense]}
+    dates:
+      - {md: "04-25", period: "за I квартал"}
+      - {md: "07-25", period: "за полугодие"}
+      - {md: "10-25", period: "за 9 месяцев"}
+    materials: ["article:c747ff5d-aeee-4f10-939a-3984d0344438"]
+  - code: usn_adv
+    title: "Авансовый платёж по УСН"
+    when: {tax_regime: [usn, usn_income, usn_income_expense]}
+    dates:
+      - {md: "04-28", period: "за I квартал"}
+      - {md: "07-28", period: "за полугодие"}
+      - {md: "10-28", period: "за 9 месяцев"}
+    materials: ["article:4b30bef2-0b1c-47d5-b9db-de6212a15f4b"]
+  - code: usn_ip_y
+    title: "Декларация по УСН за год (ИП)"
+    when: {tax_regime: [usn, usn_income, usn_income_expense], legal_form: [ip]}
+    dates: [{md: "04-25", period: "за прошлый год"}]
+    materials: ["article:c00236ab-bd12-408e-a649-081d9d6a1550"]
+  - code: usn_ip_p
+    title: "Налог по УСН за год (ИП)"
+    when: {tax_regime: [usn, usn_income, usn_income_expense], legal_form: [ip]}
+    dates: [{md: "04-28", period: "за прошлый год"}]
+    materials: ["article:4b30bef2-0b1c-47d5-b9db-de6212a15f4b"]
+  - code: usn_oo_y
+    title: "Декларация по УСН за год (ООО)"
+    when: {tax_regime: [usn, usn_income, usn_income_expense], legal_form: [ooo]}
+    dates: [{md: "03-25", period: "за прошлый год"}]
+    materials: ["article:c00236ab-bd12-408e-a649-081d9d6a1550"]
+  - code: usn_oo_p
+    title: "Налог по УСН за год (ООО)"
+    when: {tax_regime: [usn, usn_income, usn_income_expense], legal_form: [ooo]}
+    dates: [{md: "03-28", period: "за прошлый год"}]
+    materials: ["article:4b30bef2-0b1c-47d5-b9db-de6212a15f4b"]
+
+  # ── Взносы ИП за себя ────────────────────────────────────────────────────
+  - code: ip_fix
+    title: "Фиксированные страховые взносы ИП за себя"
+    when: {legal_form: [ip]}
+    unless: {tax_regime: [npd, ausn]}
+    dates: [{md: "12-28", period: "за текущий год"}]
+    materials: ["article:360434f2-a288-46df-ba43-9369ee021582"]
+  - code: ip_1pct
+    title: "1% взносов с дохода свыше 300 000 ₽"
+    when: {legal_form: [ip]}
+    unless: {tax_regime: [npd, ausn]}
+    dates: [{md: "07-01", period: "за прошлый год"}]
+    materials: ["article:6f8718f4-8106-4411-a374-87c5d2387d57"]
+
+  # ── Самозанятость и АУСН ─────────────────────────────────────────────────
+  - code: npd
+    title: "Налог на профессиональный доход"
+    when: {tax_regime: [npd]}
+    monthly: {day: 28, period: "за прошлый месяц"}
+    materials: ["article:9e162930-de94-4cb8-891c-4d42fdcff3dd"]
+  - code: ausn
+    title: "Налог по АУСН"
+    when: {tax_regime: [ausn]}
+    monthly: {day: 25, period: "за прошлый месяц"}
+    materials: ["article:ba787b6e-c639-4d6b-93b1-d722bc15b145"]
+
+  # ── Сотрудники (кроме АУСН: там НДФЛ и взносы считает банк) ───────────────
+  - code: emp_ntf
+    title: "Уведомление по НДФЛ и взносам за сотрудников"
+    when: {has_employees: ["yes"]}
+    unless: {tax_regime: [ausn, npd]}
+    monthly: {day: 25, period: "за прошлый месяц"}
+    materials: ["article:c747ff5d-aeee-4f10-939a-3984d0344438"]
+  - code: emp_pay
+    title: "НДФЛ и страховые взносы за сотрудников"
+    when: {has_employees: ["yes"]}
+    unless: {tax_regime: [ausn, npd]}
+    monthly: {day: 28, period: "за прошлый месяц"}
+    materials: ["article:ebcc0c95-9bb4-4738-bc9f-3f0a407f1ebb"]
+  - code: emp_rep
+    title: "РСВ и 6-НДФЛ"
+    when: {has_employees: ["yes"]}
+    unless: {tax_regime: [ausn, npd]}
+    dates:
+      - {md: "04-25", period: "за I квартал"}
+      - {md: "07-25", period: "за полугодие"}
+      - {md: "10-25", period: "за 9 месяцев"}
+    materials: []
+  - code: emp_rsv_y
+    title: "РСВ"
+    when: {has_employees: ["yes"]}
+    unless: {tax_regime: [ausn, npd]}
+    dates: [{md: "01-25", period: "за прошлый год"}]
+    materials: []
+  - code: emp_6n_y
+    title: "6-НДФЛ"
+    when: {has_employees: ["yes"]}
+    unless: {tax_regime: [ausn, npd]}
+    dates: [{md: "02-25", period: "за прошлый год"}]
+    materials: ["article:ebcc0c95-9bb4-4738-bc9f-3f0a407f1ebb"]
+
+  # ── ОСНО ─────────────────────────────────────────────────────────────────
+  - code: osn_vat
+    title: "Декларация по НДС"
+    when: {tax_regime: [osno]}
+    dates:
+      - {md: "01-25", period: "за IV квартал"}
+      - {md: "04-25", period: "за I квартал"}
+      - {md: "07-25", period: "за II квартал"}
+      - {md: "10-25", period: "за III квартал"}
+    materials: []
+  - code: osn_vatp
+    title: "НДС"
+    when: {tax_regime: [osno]}
+    monthly: {day: 28, period: "— треть налога за прошлый квартал"}
+    materials: []
+  - code: osn_ip_adv
+    title: "Аванс по НДФЛ (ИП на ОСНО)"
+    when: {tax_regime: [osno], legal_form: [ip]}
+    dates:
+      - {md: "04-28", period: "за I квартал"}
+      - {md: "07-28", period: "за полугодие"}
+      - {md: "10-28", period: "за 9 месяцев"}
+    materials: ["article:b3ec9fb8-daec-469e-beb1-0828adaf884b"]
+  - code: osn_ip_y
+    title: "Декларация 3-НДФЛ (ИП на ОСНО)"
+    when: {tax_regime: [osno], legal_form: [ip]}
+    dates: [{md: "04-30", period: "за прошлый год"}]
+    materials: []
+  - code: osn_oo_adv
+    title: "Налог на прибыль"
+    when: {tax_regime: [osno], legal_form: [ooo]}
+    dates:
+      - {md: "04-28", period: "за I квартал"}
+      - {md: "07-28", period: "за полугодие"}
+      - {md: "10-28", period: "за 9 месяцев"}
+      - {md: "03-28", period: "за прошлый год"}
+    materials: ["article:ba07827d-c2a5-4604-9042-3524b8294512"]
+
+# Режимы без регулярных дат — показываются подсказкой, без напоминаний.
+notes:
+  psn: "Патент оплачивается по сроку его действия: до 6 месяцев — целиком до окончания срока; от 6 до 12 месяцев — треть в течение 90 дней от начала и остальное до окончания. Напоминание об оплате патента можно поставить вручную: «напомни оплатить патент 30 июня»."

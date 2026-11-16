@@ -40,9 +40,15 @@ def test_hash_embedder_similarity_follows_wording():
     assert float(q @ close) > float(q @ far)
 
 
-def test_reranker_none_and_broken_model_degrade():
+def test_reranker_none_and_broken_model_degrade(monkeypatch):
+    from shturman.retrieval import reranker
+
+    def broken(*args, **kwargs):
+        raise OSError("модель не загрузилась")
+
+    monkeypatch.setattr(reranker, "CrossEncoderReranker", broken)
     assert get_reranker("none").score("вопрос", ["текст"]) is None
-    assert get_reranker("definitely/not-a-model").name == "none"  # нет модели — работаем без реранкера
+    assert get_reranker("broken/model").name == "none"  # нет модели — работаем без реранкера
 
 
 def test_best_excerpt_picks_relevant_paragraph_and_trims():
